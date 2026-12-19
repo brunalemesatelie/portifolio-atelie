@@ -1864,50 +1864,81 @@
 
   function cartWaMessage(){
     var t = cartTotals();
+    var dados = checkoutData();
+    var payment = dados.payment;
     var allPronta = cart.length > 0 && cart.every(function(it){ return !!it.pe; });
     var lines = [allPronta ?
       "Oiê, Bruna! Montei meu pedido no catálogo com peças de pronta entrega e quero levar:" :
       "Oiê, Bruna! Montei meu pedido no catálogo e quero encomendar:", ""];
     cart.forEach(function(it){
       var p = PRODUCTS[it.i], variant = parseVariant(p, it.v, !!it.pe);
+      /* O valor de cada peça já vem na forma escolhida: no cartão,
+         o valor integral da peça; no Pix, o valor no Pix. */
+      var unitCents = payment === "cartao" ? variant.cardCents : variant.cents;
       var line = "• " + it.q + "x " + p.name +
         (variant.label ? " — " + variant.label : "") +
         " (" + (it.pe ? "Pronta Entrega" :
           (p.prontaEntrega ? "Encomenda — " + COLLECTION_SHORT[p.tab] : COLLECTION_SHORT[p.tab])) + ") — ";
-      if (variant.cents === null) line += "valor a confirmar";
+      if (unitCents === null) line += "valor a confirmar";
       else {
-        line += (variant.from ? "a partir de " : "") + fmtBRL(variant.cents) + " cada";
-        if (it.q > 1) line += " = " + fmtBRL(variant.cents * it.q);
+        line += (variant.from ? "a partir de " : "") + fmtBRL(unitCents) + " cada";
+        if (it.q > 1) line += " = " + fmtBRL(unitCents * it.q);
       }
-      if (it.pe) line += " — peça pronta, disponível na hora, sem espera de produção, já com 10% de desconto no Pix e 5% no cartão";
+      if (it.pe){
+        line += " — peça pronta, disponível na hora, sem espera de produção" +
+          (payment === "pix" ? ", já com 10% de desconto no Pix" :
+           payment === "cartao" ? ", já com 5% de desconto no cartão" :
+           ", já com 10% de desconto no Pix e 5% no cartão");
+      }
       else if (p.prontaEntrega) line += " — por encomenda, preço cheio, sem o desconto da pronta entrega";
       lines.push(line);
     });
     lines.push("");
-    if (t.total > 0){
-      lines.push((t.hasUnpriced ? "Total parcial do pedido no Pix: " : "Total do pedido no Pix: ") +
-        fmtBRL(t.total));
-      t.groups.forEach(function(g){
-        if (g.subtotal > 0){
-          lines.push("Entrada no Pix — " + g.label + " (" + Math.round(g.rate * 100) + "% de " +
-            fmtBRL(g.subtotal) + "): " + fmtBRL(g.entrada));
+    /* Só a forma de pagamento escolhida entra na mensagem, e cada
+       valor aparece uma única vez: escolheu Pix, não vem valor de
+       cartão; escolheu cartão, não vem entrada nem total no Pix.
+       Sem escolha ainda (a validação não deixa enviar assim), os
+       dois valores aparecem uma vez, para comparar. */
+    var entradaGroups = t.groups.filter(function(g){ return g.subtotal > 0; });
+    function pushPixTotals(){
+      if (t.total > 0){
+        lines.push((t.hasUnpriced ? "Total parcial do pedido no Pix: " : "Total do pedido no Pix: ") +
+          fmtBRL(t.total));
+        if (entradaGroups.length === 1){
+          var g = entradaGroups[0];
+          lines.push("Entrada no Pix — " + g.label + " (" + Math.round(g.rate * 100) +
+            "%): " + fmtBRL(g.entrada));
+        } else if (entradaGroups.length > 1){
+          lines.push("Entrada no Pix:");
+          entradaGroups.forEach(function(g){
+            lines.push("• " + g.label + " (" + Math.round(g.rate * 100) + "% de " +
+              fmtBRL(g.subtotal) + "): " + fmtBRL(g.entrada));
+          });
+          lines.push("Total da entrada no Pix: " + fmtBRL(t.entrada));
         }
-      });
-      lines.push("Total da entrada no Pix: " + fmtBRL(t.entrada));
-      lines.push("Restante no Pix a combinar: " + fmtBRL(t.restante));
-      lines.push("No cartão de crédito: " + fmtBRL(t.cardTotal) +
-        (t.hasUnpriced ? " (parcial)" : "") +
-        " integral, sem entrada (pelo parcelamento de cada peça no catálogo).");
-    } else {
-      lines.push("Total, entrada no Pix e valor no cartão: a confirmar com você, pois há peça sem valor no catálogo.");
+        lines.push("Restante no Pix a combinar: " + fmtBRL(t.restante));
+      } else {
+        lines.push("Total e entrada no Pix: a confirmar com você, pois há peça sem valor no catálogo.");
+      }
     }
-    if (t.hasUnpriced && t.total > 0){
+    function pushCardTotal(){
+      if (t.cardTotal > 0){
+        lines.push("Total do pedido no cartão de crédito: " + fmtBRL(t.cardTotal) +
+          (t.hasUnpriced ? " (parcial)" : "") +
+          " integral, sem entrada (pelo parcelamento de cada peça no catálogo).");
+      } else {
+        lines.push("Valor integral no cartão de crédito: a confirmar com você, pois há peça sem valor no catálogo.");
+      }
+    }
+    if (payment === "pix") pushPixTotals();
+    else if (payment === "cartao") pushCardTotal();
+    else { pushPixTotals(); pushCardTotal(); }
+    if (t.hasUnpriced && (t.total > 0 || t.cardTotal > 0)){
       lines.push("Obs.: a peça com valor a confirmar não entrou nos totais.");
     }
     if (t.hasFrom){
       lines.push("Obs.: há peça com valor “a partir de”, então os totais podem mudar conforme a personalização.");
     }
-    var dados = checkoutData();
     var dadosLines = [];
     if (dados.name) dadosLines.push("Nome completo: " + dados.name);
     if (dados.phone) dadosLines.push("Telefone: " + dados.phone);
@@ -1918,15 +1949,12 @@
     } else if (dados.mode === "retirada"){
       dadosLines.push("Entrega ou retirada: Retirada no ateliê, em horário comercial e previamente agendada.");
     }
+    /* Só o nome da forma escolhida: os valores já foram ditos uma
+       vez, logo acima dos dados, e não se repetem aqui. */
     if (dados.payment === "pix"){
-      dadosLines.push("Forma de pagamento: Pix" +
-        (t.total > 0 ? " — entrada de " + fmtBRL(t.entrada) +
-          (t.hasUnpriced ? " (parcial)" : "") +
-          ", restante de " + fmtBRL(t.restante) + " a combinar." : "."));
+      dadosLines.push("Forma de pagamento: Pix");
     } else if (dados.payment === "cartao"){
-      dadosLines.push("Forma de pagamento: Cartão de crédito" +
-        (t.cardTotal > 0 ? " — valor integral de " + fmtBRL(t.cardTotal) +
-          (t.hasUnpriced ? " (parcial)" : "") + ", sem entrada." : "."));
+      dadosLines.push("Forma de pagamento: Cartão de crédito");
     }
     if (dadosLines.length){
       lines.push("");
