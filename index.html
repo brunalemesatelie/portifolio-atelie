@@ -1589,18 +1589,21 @@
     return text;
   }
 
-  function waMessage(p, variantIdx){
+  function waMessage(p, variantIdx, pronta){
+    /* A origem vem do cartão tocado: desconto só quando a peça foi
+       aberta pela Pronta Entrega; pela encomenda, preço cheio. */
+    var isProntaMsg = (typeof pronta !== "undefined" ? !!pronta :
+      (typeof activeTab !== "undefined" && activeTab === "pronta")) && !!p.prontaEntrega;
     var pricePart = "";
     if (p.prices && p.prices.length){
       var chosen = p.prices[variantIdx || 0] || p.prices[0];
-      var isProntaMsg = typeof activeTab !== "undefined" && activeTab === "pronta" && !!p.prontaEntrega;
       var mainPrice = isProntaMsg ? prontaDiscountText(chosen[1]) : chosen[1];
       var subPrice = chosen[2] ? (isProntaMsg ? prontaDiscountText(chosen[2]) : chosen[2]) : "";
       pricePart = " (" + (chosen[0] ? chosen[0] + " — " : "") + mainPrice +
         (subPrice ? " " + subPrice : "") +
         (isProntaMsg ? " — já com 10% de desconto no Pix e 5% no cartão, só na pronta entrega" : "") + ")";
     }
-    if (typeof activeTab !== "undefined" && activeTab === "pronta"){
+    if (isProntaMsg){
       return "Oiê, Bruna! Vi no catálogo (Pronta Entrega) e me apaixonei por essa peça prontinha: " + p.name + pricePart + ". Ela ainda está disponível para levar na hora? Pode me passar os detalhes?";
     }
     return "Oiê, Bruna! Vi no catálogo (" + TABS[p.tab].label + ") e me apaixonei por essa peça: " + p.name + pricePart + ". Pode me passar os detalhes?";
@@ -1610,12 +1613,13 @@
      Sem janelinha intermediária e sem esquemas de aplicativo: no celular,
      esse endereço mostra a conversa da Bruna com a mensagem pronta e o
      botão para abrir o app — foi o caminho que funcionou no teste dela. */
-  function waLink(p, variantIdx){
-    return "https://api.whatsapp.com/send?phone=" + WA_NUMBER + "&text=" + encodeURIComponent(waMessage(p, variantIdx));
+  function waLink(p, variantIdx, pronta){
+    return "https://api.whatsapp.com/send?phone=" + WA_NUMBER + "&text=" + encodeURIComponent(waMessage(p, variantIdx, pronta));
   }
 
-  function priceText(p){
-    var isProntaTxt = typeof activeTab !== "undefined" && activeTab === "pronta" && !!p.prontaEntrega;
+  function priceText(p, pronta){
+    var isProntaTxt = (typeof pronta !== "undefined" ? !!pronta :
+      (typeof activeTab !== "undefined" && activeTab === "pronta")) && !!p.prontaEntrega;
     var txt = p.prices.map(function(l){
       var main = isProntaTxt ? prontaDiscountText(l[1]) : l[1];
       var sub = l[2] ? " " + (isProntaTxt ? prontaDiscountText(l[2]) : l[2]) : "";
@@ -1668,7 +1672,7 @@
       if (cm) cardCents = parseInt(cm[1].replace(/\./g, ""), 10) * 100 + parseInt(cm[2], 10);
     }
     var originalCents = cents, originalCardCents = cardCents;
-    if (pronta){
+    if (pronta && p.prontaEntrega){
       /* Só na Pronta Entrega: 10% de desconto no Pix e 5% no cartão.
          No parcelamento, o desconto cai em cada parcela (ex.: 3x de
          R$ 39,43 vira 3x de R$ 37,46, total R$ 112,38). */
@@ -1704,10 +1708,12 @@
         var p = PRODUCTS[it.i];
         var v = (typeof it.v === "number" && p.prices && it.v >= 0 && it.v < p.prices.length) ? it.v : 0;
         var q = Math.max(1, Math.min(99, parseInt(it.q, 10) || 1));
+        /* Item salvo só mantém o desconto se a peça é de pronta entrega. */
+        var pe = !!it.pe && !!p.prontaEntrega;
         var existing = null;
-        cart.forEach(function(c){ if (c.i === it.i && c.v === v && !!c.pe === !!it.pe) existing = c; });
+        cart.forEach(function(c){ if (c.i === it.i && c.v === v && !!c.pe === pe) existing = c; });
         if (existing) existing.q = Math.min(99, existing.q + q);
-        else cart.push({ i: it.i, v: v, q: q, pe: !!it.pe });
+        else cart.push({ i: it.i, v: v, q: q, pe: pe });
       });
     } catch (e) { cart = []; }
   }
@@ -2109,6 +2115,9 @@
   }
 
   function addToCart(idx, variantIdx, pronta){
+    /* A mesma peça pode entrar dos dois lugares como itens separados:
+       com desconto pela Pronta Entrega, preço cheio pela encomenda. */
+    pronta = !!pronta && !!PRODUCTS[idx].prontaEntrega;
     var existing = null;
     cart.forEach(function(c){ if (c.i === idx && c.v === variantIdx && !!c.pe === !!pronta) existing = c; });
     if (existing) existing.q = Math.min(99, existing.q + 1);
@@ -2360,7 +2369,7 @@
         badge.className = "ready-badge"; badge.textContent = "Pronta para levar";
         photo.appendChild(badge);
       }
-      photo.addEventListener("click", function(){ openLightbox(idx); });
+      photo.addEventListener("click", function(){ openLightbox(idx, isPronta); });
 
       var body = document.createElement("div");
       body.className = "body";
@@ -2409,7 +2418,7 @@
       /* Link simples e direto, sem target e sem interceptação: a navegação
          normal do navegador (mesma aba) leva à conversa do WhatsApp em
          qualquer celular — Chrome, navegador do Instagram ou do WhatsApp. */
-      a.href = waLink(p);
+      a.href = waLink(p, 0, isPronta);
       a.setAttribute("aria-label", "Quero essa: falar no WhatsApp sobre " + p.name);
       a.innerHTML = waIcon + "<span>Quero essa</span>";
 
@@ -2431,7 +2440,7 @@
           sizeSelect.appendChild(opt);
         });
         sizeSelect.addEventListener("change", function(){
-          a.href = waLink(p, parseInt(sizeSelect.value, 10) || 0);
+          a.href = waLink(p, parseInt(sizeSelect.value, 10) || 0, isPronta);
         });
         sizeChoice.appendChild(sizeLabel);
         sizeChoice.appendChild(sizeSelect);
@@ -2514,16 +2523,17 @@
   var lbPrice = document.getElementById("lbPrice");
   var lbWa = document.getElementById("lbWa");
 
-  function openLightbox(idx){
+  function openLightbox(idx, pronta){
     var p = PRODUCTS[idx];
+    var isPronta = (typeof pronta !== "undefined" ? !!pronta : activeTab === "pronta") && !!p.prontaEntrega;
     /* Ampliando a partir da Pronta Entrega, mostra a foto da peça pronta. */
-    var useProntaPhoto = activeTab === "pronta" && !!p.prontaImg;
+    var useProntaPhoto = isPronta && !!p.prontaImg;
     lbImg.src = useProntaPhoto ? p.prontaImg : p.img;
     lbImg.alt = useProntaPhoto ? (p.prontaAlt || p.alt) : p.alt;
     lbName.textContent = p.name;
-    lbPrice.textContent = priceText(p);
+    lbPrice.textContent = priceText(p, isPronta);
     /* Mesmo link direto do cartão: api.whatsapp.com com a mensagem da peça */
-    lbWa.href = waLink(p);
+    lbWa.href = waLink(p, 0, isPronta);
     lbWa.setAttribute("aria-label", "Quero essa: falar no WhatsApp sobre " + p.name);
     lightbox.classList.add("open");
     document.body.style.overflow = "hidden";
