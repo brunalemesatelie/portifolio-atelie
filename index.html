@@ -370,6 +370,13 @@
     font-size:.96rem; line-height:1.5; color:var(--ink);
   }
   .discount-note strong{color:var(--rose-deep)}
+  .order-note{
+    background:var(--bg-2);
+    border:1.5px dashed color-mix(in srgb, var(--gold) 65%, transparent);
+    border-radius:12px; padding:11px 14px; margin:10px 0 0;
+    font-size:.96rem; line-height:1.5; color:var(--ink);
+  }
+  .order-note strong{color:var(--gold-deep)}
   .price-line .was{
     color:var(--muted); font-size:.92rem; font-weight:500;
     text-decoration:line-through; text-decoration-thickness:1.5px;
@@ -1601,7 +1608,8 @@
       var subPrice = chosen[2] ? (isProntaMsg ? prontaDiscountText(chosen[2]) : chosen[2]) : "";
       pricePart = " (" + (chosen[0] ? chosen[0] + " — " : "") + mainPrice +
         (subPrice ? " " + subPrice : "") +
-        (isProntaMsg ? " — já com 10% de desconto no Pix e 5% no cartão, só na pronta entrega" : "") + ")";
+        (isProntaMsg ? " — já com 10% de desconto no Pix e 5% no cartão, só na pronta entrega" :
+          (p.prontaEntrega ? " — por encomenda, preço cheio, sem o desconto da pronta entrega" : "")) + ")";
     }
     if (isProntaMsg){
       return "Oiê, Bruna! Vi no catálogo (Pronta Entrega) e me apaixonei por essa peça prontinha: " + p.name + pricePart + ". Ela ainda está disponível para levar na hora? Pode me passar os detalhes?";
@@ -1626,6 +1634,7 @@
       return (l[0] ? l[0] + ": " : "") + main + sub;
     }).join(" · ");
     if (isProntaTxt) txt += " · já com 10% de desconto no Pix e 5% no cartão, só na pronta entrega";
+    else if (p.prontaEntrega) txt += " · por encomenda, preço cheio, sem o desconto da pronta entrega";
     return txt;
   }
 
@@ -1863,13 +1872,15 @@
       var p = PRODUCTS[it.i], variant = parseVariant(p, it.v, !!it.pe);
       var line = "• " + it.q + "x " + p.name +
         (variant.label ? " — " + variant.label : "") +
-        " (" + (it.pe ? "Pronta Entrega" : COLLECTION_SHORT[p.tab]) + ") — ";
+        " (" + (it.pe ? "Pronta Entrega" :
+          (p.prontaEntrega ? "Encomenda — " + COLLECTION_SHORT[p.tab] : COLLECTION_SHORT[p.tab])) + ") — ";
       if (variant.cents === null) line += "valor a confirmar";
       else {
         line += (variant.from ? "a partir de " : "") + fmtBRL(variant.cents) + " cada";
         if (it.q > 1) line += " = " + fmtBRL(variant.cents * it.q);
       }
       if (it.pe) line += " — peça pronta, disponível na hora, sem espera de produção, já com 10% de desconto no Pix e 5% no cartão";
+      else if (p.prontaEntrega) line += " — por encomenda, preço cheio, sem o desconto da pronta entrega";
       lines.push(line);
     });
     lines.push("");
@@ -1963,7 +1974,8 @@
       info.appendChild(name);
 
       var meta = document.createElement("p");
-      meta.className = "ci-meta"; meta.textContent = it.pe ? "Pronta Entrega · peça pronta" : COLLECTION_SHORT[p.tab];
+      meta.className = "ci-meta"; meta.textContent = it.pe ? "Pronta Entrega · peça pronta" :
+        (p.prontaEntrega ? "Encomenda · " + COLLECTION_SHORT[p.tab] : COLLECTION_SHORT[p.tab]);
       info.appendChild(meta);
 
       if (variant.label){
@@ -2375,7 +2387,8 @@
       body.className = "body";
 
       var tag = document.createElement("span");
-      tag.className = "tag"; tag.textContent = isPronta ? "Pronta Entrega · " + p.linhaLabel : p.linhaLabel;
+      tag.className = "tag"; tag.textContent = isPronta ? "Pronta Entrega · " + p.linhaLabel :
+        (p.prontaEntrega ? "Encomenda · " + p.linhaLabel : p.linhaLabel);
 
       var h = document.createElement("h2"); h.textContent = p.name;
       var d = document.createElement("p"); d.className = "desc";
@@ -2411,6 +2424,11 @@
         discountNote.className = "discount-note";
         discountNote.innerHTML = "<strong>10% de desconto no Pix e 5% de desconto no cartão</strong> — só na Pronta Entrega. Os valores acima já estão com o desconto; por encomenda, esta peça sai pelo preço cheio.";
         prices.appendChild(discountNote);
+      } else if (p.prontaEntrega){
+        var orderNote = document.createElement("p");
+        orderNote.className = "order-note";
+        orderNote.innerHTML = "<strong>Por encomenda, preço cheio</strong> — sem desconto. O desconto vale só para a peça pronta, na aba Pronta Entrega.";
+        prices.appendChild(orderNote);
       }
 
       var a = document.createElement("a");
